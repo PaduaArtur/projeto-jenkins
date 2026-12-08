@@ -1,0 +1,29 @@
+✔ horários sobrepostos conflitam (1.2853ms)
+✔ horários separados não conflitam (0.3088ms)
+✔ horários adjacentes não conflitam (0.2293ms)
+✔ dias distintos não conflitam (0.4674ms)
+✔ endpoint /health responde 200 ok (67.149999ms)
+✔ endpoint /api/conflito com parâmetros retorna conflito (8.5182ms)
+✔ endpoint /api/conflito sem parâmetros usa valores padrão (5.5554ms)
+Aplicação v1.0.0 (build #local) rodando na porta 41789
+✔ página inicial responde 200 com o título (4.926ms)
+✔ função start sobe o servidor (3.3881ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 262.213899
+ℹ start of coverage report
+ℹ -------------------------------------------------------------
+ℹ file         | line % | branch % | funcs % | uncovered lines
+ℹ -------------------------------------------------------------
+ℹ src          |        |          |         | 
+ℹ  horarios.js | 100.00 |   100.00 |  100.00 | 
+ℹ  server.js   |  97.33 |    83.33 |  100.00 | 72-73
+ℹ -------------------------------------------------------------
+ℹ all files    |  97.44 |    86.36 |  100.00 | 
+ℹ -------------------------------------------------------------
+ℹ end of coverage report
