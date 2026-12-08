@@ -1,130 +1,107 @@
-# Laboratório Jenkins - Teste e Deploy em Produção
+# Relatório - Cobertura de Código no Pipeline Jenkins
 
-1. Puxa o código do **GitHub**.
-2. Executa os **testes automatizados** (`node --test`, buscando `projeto/tests/*.test.js`). Se houver erro de sintaxe ou falha em algum teste, o pipeline para e **não** altera produção.
-3. Constrói a **imagem Docker** da aplicação (`gestao-horarios-app:build-<N>`).
-4. Faz o **deploy em produção** na porta `19091` e testa `/health` (com rollback automático para a imagem anterior caso o container não suba).
----
+## 1. Ferramenta utilizada
 
-## Estrutura do projeto
+Foi utilizada a cobertura de código nativa do Node.js (`node --test --experimental-test-coverage`), que usa a coleta de cobertura do próprio motor V8.
 
-```text
-projeto-jenkins/
-├── compose.yaml               # Sobe o Jenkins (porta 19090) com acesso ao Docker
-├── .env.example               # Modelo de variáveis de ambiente (copie para .env na raiz)
-├── iniciar.bat                # Cria .env na raiz e sobe o Jenkins no Windows
-├── jenkins/
-│   ├── Dockerfile             # Jenkins + Node.js 22 + Docker CLI + plugins
-│   ├── plugins.txt            # Plugins essenciais (JCasC, Pipeline, Git, JUnit)
-│   └── jenkins.yaml           # Usuário admin configurado via JCasC (sem criar jobs)
-└── projeto/
-    ├── Jenkinsfile            # Pipeline: 1. Testes -> 2. Build da Imagem -> 3. Deploy em Produção
-    ├── Dockerfile             # Imagem da aplicação em produção (Node 22 Alpine)
-    ├── specs/requisitos.md    # Regras simples de conflito de horários
-    ├── src/horarios.js        # Regra de negócio
-    ├── src/server.js          # Servidor web HTTP (página inicial + /health + /api/conflito)
-    └── tests/horarios.test.js # Casos de teste automatizados (nativos do Node.js)
+O projeto já executava os testes com o runner nativo do Node (`node --test`) e a imagem do Jenkins possui apenas o `node`, sem o `npm`. Por isso essa opção foi escolhida: não foi necessário instalar nenhuma biblioteca nem alterar a imagem do Jenkins.
+
+## 2. Alterações realizadas
+
+| Arquivo | Alteração |
+|---|---|
+| `projeto/Jenkinsfile` | Novo stage `2. Cobertura de Código`, entre `1. Testes` e `3. Build da Imagem`. Os stages de build e deploy passaram a ser o 3 e o 4, sem outras mudanças. |
+| `projeto/src/server.js` | O código que inicia o servidor foi movido para a função `start()`, exportada para poder ser testada. |
+| `projeto/tests/horarios.test.js` | Mantidos os 5 testes originais e adicionados 4 testes: `/api/conflito` com parâmetros, `/api/conflito` sem parâmetros, página inicial e função `start()`. |
+| `.gitignore` | Adicionada a pasta `projeto/coverage/`. |
+
+Stage adicionado no Jenkinsfile:
+
+```groovy
+stage('2. Cobertura de Código') {
+  steps {
+    dir('projeto') {
+      sh 'mkdir -p coverage'
+      sh 'node --test --experimental-test-coverage --test-coverage-include="src/**" --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=coverage/relatorio-cobertura.txt --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.js'
+    }
+  }
+  post {
+    always {
+      archiveArtifacts artifacts: 'projeto/coverage/*', allowEmptyArchive: true
+    }
+  }
+}
 ```
 
----
+| Opção | Função |
+|---|---|
+| `--experimental-test-coverage` | Ativa a coleta de cobertura durante os testes. |
+| `--test-coverage-include="src/**"` | Mede apenas o código da aplicação, sem contar os arquivos de teste. |
+| `--test-coverage-lines=80` | Exige no mínimo 80% de linhas cobertas. |
+| `--test-coverage-functions=80` | Exige no mínimo 80% de funções cobertas. |
+| `--test-coverage-branches=80` | Exige no mínimo 80% de desvios condicionais cobertos. |
+| `--test-reporter=spec` | Mostra o resultado no console e salva em `coverage/relatorio-cobertura.txt`. |
+| `--test-reporter=lcov` | Gera o relatório `coverage/lcov.info`, formato padrão de cobertura. |
+| `archiveArtifacts` | Guarda os relatórios no Jenkins, mesmo quando a cobertura falha. |
 
-## Passo a passo
+## 3. Como o build e o deploy são bloqueados
 
-### 0. Preparação do repositório
+Quando alguma métrica fica abaixo de 80%, o comando `node --test` termina com código de saída 1. O Jenkins entende esse código como falha e marca o stage como falho. No pipeline declarativo, os stages seguintes não são executados e aparecem como `skipped due to earlier failure(s)`. Assim, o build da imagem e o deploy só acontecem quando a cobertura mínima é atingida.
 
-1. Faça um **Fork** deste repositório para a sua própria conta do GitHub (`https://github.com/<seu-usuario>/projeto-jenkins`).
-2. Clone **o seu fork** na sua máquina:
-   ```powershell
-   git clone https://github.com/<seu-usuario>/projeto-jenkins.git
-   cd projeto-jenkins
-   ```
+## 4. Testes realizados
 
-### 1. Configurar `.env` e subir o Jenkins (Windows PowerShell)
+### 4.1 Cobertura abaixo de 80% (build #5)
 
-Basta executar o script na raiz do projeto (ele cria o `.env` automaticamente na primeira vez e sobe o container):
+Nesse build o pipeline já tinha o stage de cobertura, mas ainda com os 5 testes originais.
 
-```powershell
-.\iniciar.bat
-```
+| Métrica | Resultado | Mínimo |
+|---|---|---|
+| Linhas | 35,62% | 80% |
+| Desvios condicionais | 70,00% | 80% |
+| Funções | 75,00% | 80% |
 
-*(Ou manualmente: copie `.env.example` para `.env` na raiz, defina `JENKINS_ADMIN_PASSWORD` e rode `docker compose up -d --build`.)*
+Resultado: o stage `2. Cobertura de Código` falhou e os stages `3. Build da Imagem` e `4. Deploy em Produção` foram pulados. A versão anterior da aplicação continuou no ar.
 
-Para ver a senha gerada e acompanhar a inicialização até aparecer `Jenkins is fully up and running`:
+![Página do job](entrega/prints-abaixo-80/01-pagina-do-job.png)
 
-```powershell
-Get-Content .env
-docker compose logs -f jenkins
-```
+![Página do build #5 com os artefatos](entrega/prints-abaixo-80/02-pagina-do-build.png)
 
-### 2. Acessar o Jenkins e criar o Pipeline manualmente
+![Console: cobertura abaixo de 80% e stages pulados](entrega/prints-abaixo-80/04-console-cobertura-e-stages-pulados.png)
 
-1. Abra `http://localhost:19090`.
-2. Faça login com usuário `admin` e a senha do arquivo `.env`.
-3. Clique em **+ Novo Item** (*+ New Item*):
-   - Nome: `projeto-es` (ou outro nome de sua preferência)
-   - Tipo: **Pipeline** -> **OK**
-4. Em **Triggers** *(opcional, pois o `Jenkinsfile` também ativa sozinho após o 1º build)*:
-   - Marque **Consultar periodicamente o SCM** (*Poll SCM*) — cuidado para **não** marcar *Construir periodicamente*.
-   - Em **Agenda** (*Schedule*), digite **5 asteriscos separados por espaço**:
-     ```text
-     * * * * *
-     ```
-5. Na seção **Pipeline**:
-   - **Definition:** `Pipeline script from SCM`
-   - **SCM:** `Git`
-   - **Repository URL:** `https://github.com/<seu-usuario>/projeto-jenkins.git`
-   - **Credentials:** `- none -` (para repositório público não precisa de token)
-   - **Branch Specifier:** `*/main`
-   - **Script Path:** `projeto/Jenkinsfile`
-6. Clique em **Save**.
+![Relatório de cobertura do build #5](entrega/prints-abaixo-80/05-relatorio-de-cobertura.png)
 
-### 3. Executar, ver os testes e acessar a aplicação em produção
+### 4.2 Cobertura acima de 80% (build #6)
 
-1. Na página do job, clique em **Construir agora** (*Build Now*).
-2. Para inspecionar o resultado da execução, clique no número do build (ex.: **`#1`**) no canto esquerdo:
-   - **Saída do Console** (*Console Output*): mostra todo o log (incluindo linha exata caso haja erro de sintaxe ou falha).
-   - **Resultado dos Testes** (*Test Result*) -> clique em **`(root)`** -> clique em **`test`**: lista individualmente os 5 casos de teste executados a partir de `projeto/tests/horarios.test.js`.
-3. Com as 3 etapas verdes, acesse a aplicação publicada em produção:
-   - **Aplicação:** `http://localhost:19091`
-   - **Health check:** `http://localhost:19091/health`
+Nesse build foram enviados o `server.js` com a função `start()` e os 4 testes novos.
 
-A partir daí, a cada **1 minuto** o Jenkins consulta o GitHub: sempre que você fizer `git commit` e `git push`, ele testa e publica a nova versão automaticamente.
+| Métrica | Resultado | Mínimo |
+|---|---|---|
+| Linhas | 97,44% | 80% |
+| Desvios condicionais | 86,36% | 80% |
+| Funções | 100,00% | 80% |
 
-### 4. Testar bloqueio de deploy em caso de falha
+Resultado: os 9 testes passaram, a cobertura foi aprovada, a imagem `gestao-horarios-app:build-6` foi construída e o deploy foi concluído com o smoke test em `/health`.
 
-1. Abra `projeto/src/horarios.js` e troque **os dois** `<` por `<=`:
-   ```js
-   exports.conflito = (a, b) => a.dia === b.dia && a.inicio <= b.fim && b.inicio <= a.fim;
-   ```
-2. Salve o arquivo, faça commit e push:
-   ```powershell
-   git add projeto/src/horarios.js
-   git commit -m "test: simula defeito em horarios adjacentes"
-   git push
-   ```
-3. Aguarde até 1 minuto (ou clique em **Construir agora**):
-   - A etapa **1. Testes** falha no caso `horários adjacentes não conflitam`.
-   - As etapas **2. Build da Imagem** e **3. Deploy em Produção** são puladas (*skipped*).
-   - `http://localhost:19091` permanece no ar com a versão anterior funcionando sem interrupção.
-4. Restaure os dois `<` em `projeto/src/horarios.js`, salve, faça `git commit` e `git push`: os testes voltam a passar e um novo `build #N` entra em produção.
+![Página do job](entrega/prints-acima-80/01-pagina-do-job.png)
 
----
+![Página do build #6 com os artefatos](entrega/prints-acima-80/02-pagina-do-build.png)
 
-## Comandos úteis (PowerShell)
+![Console: cobertura aprovada](entrega/prints-acima-80/04a-console-cobertura-aprovada.png)
 
-```powershell
-# Rodar os testes localmente
-node --test projeto/tests/horarios.test.js
+![Console: build da imagem](entrega/prints-acima-80/04b-console-build-imagem.png)
 
-# Ver containers em execução
-docker ps
+![Console: deploy concluído](entrega/prints-acima-80/04c-console-deploy-concluido.png)
 
-# Parar o Jenkins preservando os dados
-docker compose down
+![Relatório de cobertura do build #6](entrega/prints-acima-80/05-relatorio-de-cobertura.png)
 
-# Remover apenas o container da aplicação em produção
-docker rm -f gestao-horarios-app
+![Aplicação em produção em http://localhost:19091 com o build #6](entrega/prints-acima-80/06-aplicacao-em-producao.png)
 
-# Apagar Jenkins, volumes e imagens locais (destrutivo; exige .env na raiz)
-docker compose down -v --rmi local
-```
+![Health check em http://localhost:19091/health](entrega/prints-acima-80/07-health-check.png)
+
+## 5. Arquivos da entrega
+
+- `relatorio-cobertura-jenkins.pdf`: este relatório em PDF.
+- `projeto/Jenkinsfile`: pipeline com o stage de cobertura.
+- `projeto/src/server.js` e `projeto/tests/horarios.test.js`: código e testes alterados.
+- `entrega/relatorio-cobertura/`: relatório gerado pelo Jenkins no build #6 (`relatorio-cobertura.txt` e `lcov.info`).
+- `entrega/prints-abaixo-80/` e `entrega/prints-acima-80/`: prints das execuções. A saída completa do console de cada build está no arquivo `03-saida-do-console.png`.
