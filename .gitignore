@@ -1,3 +1,4 @@
 .env
 **/.env
 projeto/resultados.xml
+projeto/coverage/
