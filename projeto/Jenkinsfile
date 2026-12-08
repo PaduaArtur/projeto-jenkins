@@ -31,7 +31,7 @@ pipeline {
       steps {
         dir('projeto') {
           sh 'mkdir -p coverage'
-          sh 'node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=coverage/relatorio-cobertura.txt --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.js'
+          sh 'node --test --experimental-test-coverage --test-coverage-include="src/**" --test-coverage-lines=80 --test-coverage-functions=80 --test-coverage-branches=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=coverage/relatorio-cobertura.txt --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.js'
         }
       }
       post {
